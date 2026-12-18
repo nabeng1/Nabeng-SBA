@@ -433,6 +433,75 @@ footer{background:#0b1220;color:#fff;padding:48px 6% 28px}
     navLinks.classList.toggle('open');
     navButtons.classList.toggle('open');
   });
+
+  /* —— December seasonal greeting (landing) —— */
+  (function seasonalLanding() {
+    if (new Date().getMonth() !== 11) return;
+    const KEY = "nabeng_sba_seasonal_dec_" + new Date().getFullYear();
+    try { if (localStorage.getItem(KEY) === "1") return; } catch (e) {}
+
+    const style = document.createElement("style");
+    style.textContent = `
+      #nabeng-seasonal-modal{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(8,15,30,.72);backdrop-filter:blur(10px);opacity:0;visibility:hidden;transition:opacity .35s,visibility .35s}
+      #nabeng-seasonal-modal.open{opacity:1;visibility:visible}
+      .nabeng-seasonal-card{width:min(420px,94vw);background:linear-gradient(165deg,#0f172a,#1a2332 55%,#0c1a14);border:1px solid rgba(0,184,120,.35);border-radius:24px;padding:36px 28px 28px;text-align:center;box-shadow:0 25px 60px rgba(0,0,0,.45);color:#f1f5f9;transform:scale(.92) translateY(12px);transition:transform .4s cubic-bezier(.22,1,.36,1);position:relative;overflow:hidden}
+      #nabeng-seasonal-modal.open .nabeng-seasonal-card{transform:scale(1) translateY(0)}
+      .nabeng-seasonal-card::before{content:"";position:absolute;top:0;left:0;right:0;height:4px;background:linear-gradient(90deg,#c41e3a,#d4a017,#0a7a4a,#d4a017,#c41e3a);background-size:200% 100%;animation:nabeng-stripe 4s linear infinite}
+      @keyframes nabeng-stripe{to{background-position:200% 50%}}
+      .nabeng-seasonal-emoji{font-size:48px;margin-bottom:12px}
+      .nabeng-seasonal-card h2{font-size:22px;font-weight:800;margin:0 0 8px;background:linear-gradient(135deg,#86efac,#fef08a,#fca5a5);-webkit-background-clip:text;background-clip:text;color:transparent}
+      .nabeng-seasonal-card p{font-size:14px;line-height:1.55;color:rgba(226,232,240,.88);margin:0 0 22px}
+      .nabeng-seasonal-btn{appearance:none;border:none;border-radius:12px;padding:12px 20px;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer;width:100%;margin-bottom:8px}
+      .nabeng-seasonal-btn.primary{background:linear-gradient(135deg,#00b878,#0a7a4a);color:#fff;box-shadow:0 8px 20px rgba(0,184,120,.35)}
+      .nabeng-seasonal-btn.ghost{background:transparent;color:rgba(226,232,240,.7);border:1px solid rgba(148,163,184,.35)}
+      .nabeng-seasonal-footer{margin-top:8px;font-size:11px;color:rgba(148,163,184,.65)}
+      #nabeng-snow-layer{position:fixed;inset:0;pointer-events:none;z-index:9998;overflow:hidden}
+      .nabeng-snowflake{position:absolute;top:-20px;color:rgba(255,255,255,.85);animation:nabeng-fall linear infinite;user-select:none}
+      @keyframes nabeng-fall{0%{transform:translateY(-10vh) rotate(0);opacity:0}10%{opacity:1}100%{transform:translateY(110vh) rotate(360deg);opacity:.3}}
+    `;
+    document.head.appendChild(style);
+
+    const layer = document.createElement("div");
+    layer.id = "nabeng-snow-layer";
+    layer.setAttribute("aria-hidden", "true");
+    const flakes = ["❄", "❅", "❆", "•"];
+    for (let i = 0; i < 28; i++) {
+      const f = document.createElement("span");
+      f.className = "nabeng-snowflake";
+      f.textContent = flakes[i % flakes.length];
+      f.style.left = Math.random() * 100 + "%";
+      f.style.fontSize = 10 + Math.random() * 14 + "px";
+      f.style.animationDuration = 8 + Math.random() * 12 + "s";
+      f.style.animationDelay = Math.random() * 8 + "s";
+      f.style.opacity = String(0.4 + Math.random() * 0.5);
+      layer.appendChild(f);
+    }
+    document.body.appendChild(layer);
+
+    const year = new Date().getFullYear();
+    const modal = document.createElement("div");
+    modal.id = "nabeng-seasonal-modal";
+    modal.innerHTML = `
+      <div class="nabeng-seasonal-card">
+        <div class="nabeng-seasonal-emoji">🎄✨</div>
+        <h2>Season's Greetings!</h2>
+        <p>From all of us at <strong>Nabeng SBA</strong> — wishing you a joyful December, a restful holiday break, and a bright new year ahead.</p>
+        <button type="button" class="nabeng-seasonal-btn primary" id="nabeng-seasonal-ok">Continue</button>
+        <button type="button" class="nabeng-seasonal-btn ghost" id="nabeng-seasonal-dismiss">Don't show again this season</button>
+        <div class="nabeng-seasonal-footer">Merry Christmas &amp; Happy New Year ${year} → ${year + 1}</div>
+      </div>`;
+    document.body.appendChild(modal);
+    requestAnimationFrame(() => modal.classList.add("open"));
+
+    const close = (remember) => {
+      modal.classList.remove("open");
+      setTimeout(() => modal.remove(), 360);
+      if (remember) try { localStorage.setItem(KEY, "1"); } catch (e) {}
+    };
+    modal.querySelector("#nabeng-seasonal-ok").onclick = () => close(false);
+    modal.querySelector("#nabeng-seasonal-dismiss").onclick = () => close(true);
+    modal.onclick = (e) => { if (e.target === modal) close(false); };
+  })();
 </script>
 </body>
 </html>

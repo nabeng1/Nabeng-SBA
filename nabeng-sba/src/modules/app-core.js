@@ -2488,37 +2488,15 @@ function updateDashboard(){
         return "F";
     }
 
-    const isTeacher = String(currentUser?.role || "").toLowerCase() === "teacher";
-    const allAssigned = (
-        isTeacher &&
+    // Teachers: dashboard total includes every assigned class (main + subject classes).
+    // Attendance still uses main class only.
+    const list = (
+        String(currentUser?.role || "").toLowerCase() === "teacher" &&
         Array.isArray(window.teacherStudentsAllClasses) &&
         window.teacherStudentsAllClasses.length
             ? window.teacherStudentsAllClasses
             : students
     ).slice();
-
-    // Main class vs extra subject classes (teachers only) — counted separately, not summed
-    const mainClassName = isTeacher
-        ? (typeof getTeacherMainClass === "function" ? getTeacherMainClass(currentUser) : "")
-        : "";
-    const mainList = isTeacher
-        ? (typeof filterStudentsToTeacherMainClass === "function"
-            ? filterStudentsToTeacherMainClass(allAssigned, currentUser)
-            : allAssigned.filter((s) =>
-                typeof classNamesMatch === "function"
-                    ? classNamesMatch(s.studentclass || s.class, mainClassName)
-                    : String(s.studentclass || "") === String(mainClassName)
-            ))
-        : allAssigned.slice();
-    const mainIds = new Set(mainList.map((s) => s && s.id).filter(Boolean));
-    const extraList = isTeacher
-        ? allAssigned.filter((s) => s && s.id && !mainIds.has(s.id))
-        : [];
-
-    // Performance KPIs still use the full relevant pool
-    // Teachers: main class for pass/fail stats (class teacher view)
-    // Admin: whole school
-    const list = isTeacher ? mainList.slice() : allAssigned.slice();
     const total = list.length;
     const avgs = list.map(studentAvg);
     const passed = avgs.filter(x => x >= 50).length;
@@ -2529,35 +2507,7 @@ function updateDashboard(){
     const passRate = total ? (passed / total) * 100 : 0;
     const failRate = total ? (failed / total) * 100 : 0;
 
-    // Toggle KPI cards: teachers see Main + Extra; admin sees Total
-    const kpiAll = document.getElementById("dashKpiTotalAll");
-    const kpiMain = document.getElementById("dashKpiMainClass");
-    const kpiExtra = document.getElementById("dashKpiExtraClass");
-    if (isTeacher) {
-        if (kpiAll) kpiAll.style.display = "none";
-        if (kpiMain) kpiMain.style.display = "";
-        if (kpiExtra) kpiExtra.style.display = "";
-        setText("dashMainClassCount", String(mainList.length));
-        setText("dashMainClassName", mainClassName ? ("Class " + mainClassName) : "Your main class");
-        setText("dashExtraClassCount", String(extraList.length));
-        const extraClasses = [...new Set(
-            extraList.map((s) => String(s.studentclass || s.class || "").trim()).filter(Boolean)
-        )].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-        setText(
-            "dashExtraClassHint",
-            extraClasses.length
-                ? extraClasses.slice(0, 4).join(", ") + (extraClasses.length > 4 ? "…" : "")
-                : "No extra classes"
-        );
-        // Keep legacy id updated for any other code that reads it
-        setText("totalStudents", String(mainList.length));
-    } else {
-        if (kpiAll) kpiAll.style.display = "";
-        if (kpiMain) kpiMain.style.display = "none";
-        if (kpiExtra) kpiExtra.style.display = "none";
-        setText("totalStudents", String(allAssigned.length));
-    }
-
+    setText("totalStudents", String(total));
     setText("dashPassedCount", String(passed));
     setText("passRate", passRate.toFixed(1) + "% Pass Rate");
     setText("dashDistinctions", String(distinctions));
@@ -2566,8 +2516,6 @@ function updateDashboard(){
     setText("highestScore", "Highest " + highest.toFixed(1) + "%");
     setText("dashFailRate", failRate.toFixed(1) + "%");
     setText("dashFailCount", failed + " student" + (failed === 1 ? "" : "s"));
-    setText("dashGradeCenterTotal", String(total));
-    setText("dashPassCenterRate", (passRate ? passRate.toFixed(1) : "0") + "%");
 
     // Top performing students list
     const topList = document.getElementById("dashTopStudents");
@@ -3071,26 +3019,25 @@ function drawCharts(){
     if (!gradeCanvas && !topCanvas && !subjectCanvas && !passCanvas) return;
     if (typeof Chart === "undefined") return;
 
-    const isTeacher = String(currentUser?.role || "").toLowerCase() === "teacher";
-    const allAssigned = (
-        isTeacher &&
-        Array.isArray(window.teacherStudentsAllClasses) &&
-        window.teacherStudentsAllClasses.length
-            ? window.teacherStudentsAllClasses
-            : (Array.isArray(students) ? students : [])
-    );
-    const mainList = isTeacher && typeof filterStudentsToTeacherMainClass === "function"
-        ? filterStudentsToTeacherMainClass(allAssigned, currentUser)
-        : allAssigned;
-    // Charts follow main-class / school pool (same as KPI performance numbers)
-    const list = isTeacher ? mainList : allAssigned;
+    let grades = {A:0,B:0,C:0,D:0,F:0};
+    let pass = 0, fail = 0;
 
-    const term = document.getElementById("dashTermFilter")?.value
-        || ((typeof activeTerm !== "undefined" && activeTerm) ? activeTerm : "term1");
+    const list = Array.isArray(students) ? students : [];
+
+    function studentDisplayName(s) {
+        return (
+            s?.name ||
+            [s?.firstname, s?.surname].filter(Boolean).join(" ").trim() ||
+            s?.studentid ||
+            "Student"
+        );
+    }
 
     function studentAverage(s) {
         const avg = Number(s?.average);
         if (!Number.isNaN(avg) && avg > 0) return avg;
+        // Fallback: compute from subject totals for active term
+        const term = (typeof activeTerm !== "undefined" && activeTerm) ? activeTerm : "term1";
         const subs = s?.subjects || {};
         const scores = [];
         Object.keys(subs).forEach(sub => {
@@ -3100,29 +3047,15 @@ function drawCharts(){
             if (!Number.isNaN(total) && total > 0) scores.push(total);
         });
         if (!scores.length) return 0;
-        return scores.reduce((a, b) => a + b, 0) / scores.length;
+        return scores.reduce((a,b) => a + b, 0) / scores.length;
     }
-
-    // Score bands matching the reference dashboard
-    const bands = [
-        { key: "distinction", label: "Distinction (80-100)", min: 80, color: "#22c55e" },
-        { key: "credit", label: "Credit (70-79)", min: 70, color: "#3b82f6" },
-        { key: "pass", label: "Pass (50-69)", min: 50, color: "#a855f7" },
-        { key: "average", label: "Average (40-49)", min: 40, color: "#f59e0b" },
-        { key: "fail", label: "Fail (0-39)", min: 0, color: "#f43f5e" }
-    ];
-    const bandCounts = { distinction: 0, credit: 0, pass: 0, average: 0, fail: 0 };
-    let pass = 0, fail = 0;
 
     list.forEach(s => {
         const avg = studentAverage(s);
+        const g = (typeof getGrade === "function") ? getGrade(avg) : "F";
+        if (grades[g] !== undefined) grades[g]++;
         if (avg >= 50) pass++;
         else fail++;
-        if (avg >= 80) bandCounts.distinction++;
-        else if (avg >= 70) bandCounts.credit++;
-        else if (avg >= 50) bandCounts.pass++;
-        else if (avg >= 40) bandCounts.average++;
-        else bandCounts.fail++;
     });
 
     // DESTROY OLD CHARTS
@@ -3131,51 +3064,57 @@ function drawCharts(){
     if (subjectChartInstance) { try { subjectChartInstance.destroy(); } catch(e) {} subjectChartInstance = null; }
     if (passChartInstance) { try { passChartInstance.destroy(); } catch(e) {} passChartInstance = null; }
 
-    const totalStudents = list.length;
-    const gradeLabels = bands.map(b => b.label);
-    const gradeData = bands.map(b => bandCounts[b.key]);
-    const gradeColors = bands.map(b => b.color);
-
-    // Custom legend beside donut
-    const legendEl = document.getElementById("dashGradeLegend");
-    if (legendEl) {
-        legendEl.innerHTML = bands.map((b, i) => {
-            const n = gradeData[i];
-            const pct = totalStudents ? ((n / totalStudents) * 100).toFixed(1) : "0.0";
-            return `<li>
-                <span class="swatch" style="background:${b.color}"></span>
-                <span>${b.label}</span>
-                <span class="legend-count">${n} (${pct}%)</span>
-            </li>`;
-        }).join("");
-    }
-
-    // GRADE DONUT
+    // GRADE PIE
     if (gradeCanvas) {
         gradeChartInstance = new Chart(gradeCanvas, {
-            type: "doughnut",
+            type: "pie",
             data: {
-                labels: gradeLabels,
+                labels: Object.keys(grades),
                 datasets: [{
-                    data: gradeData.some(n => n > 0) ? gradeData : [1],
-                    backgroundColor: gradeData.some(n => n > 0) ? gradeColors : ["#e2e8f0"],
-                    borderWidth: 0,
-                    hoverOffset: 4
+                    label: "Students",
+                    data: Object.values(grades),
+                    backgroundColor: ["#f472b6","#fb7185","#facc15","#4ade80","#f87171"]
                 }]
             },
             options: {
-                cutout: "68%",
                 plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        enabled: gradeData.some(n => n > 0)
-                    }
+                    legend: { position: "bottom" }
                 }
             }
         });
     }
 
-    // SUBJECT AVERAGE — colourful bars
+    // TOP STUDENTS
+    const sorted = [...list]
+        .map(s => ({ s, avg: studentAverage(s) }))
+        .sort((a, b) => b.avg - a.avg)
+        .slice(0, 5);
+
+    if (topCanvas) {
+        topChartInstance = new Chart(topCanvas, {
+            type: "bar",
+            data: {
+                labels: sorted.map(x => studentDisplayName(x.s)),
+                datasets: [{
+                    label: "Average %",
+                    data: sorted.map(x => Number(x.avg.toFixed(1))),
+                    backgroundColor: "#f472b6"
+                }]
+            },
+            options: {
+                plugins: {
+                    legend: { display: true }
+                },
+                scales: {
+                    y: { beginAtZero: true, max: 100 }
+                }
+            }
+        });
+    }
+
+    // SUBJECT AVERAGE — compute from real student marks when possible
+    const term = document.getElementById("dashTermFilter")?.value
+        || ((typeof activeTerm !== "undefined" && activeTerm) ? activeTerm : "term1");
     const subjectTotals = {};
     const subjectCounts = {};
     list.forEach(s => {
@@ -3193,11 +3132,11 @@ function drawCharts(){
     let subjectData = subjectLabels.map(sub =>
         Number((subjectTotals[sub] / subjectCounts[sub]).toFixed(1))
     );
+    // Fallback sample labels if no marks yet
     if (!subjectLabels.length) {
         subjectLabels = ["Math", "English", "Science", "ICT"];
         subjectData = [0, 0, 0, 0];
     }
-    const barPalette = ["#3b82f6", "#22c55e", "#a855f7", "#f59e0b", "#14b8a6", "#f43f5e", "#6366f1"];
 
     if (subjectCanvas) {
         subjectChartInstance = new Chart(subjectCanvas, {
@@ -3205,93 +3144,43 @@ function drawCharts(){
             data: {
                 labels: subjectLabels,
                 datasets: [{
-                    label: "Average %",
+                    label: "Subject Average %",
                     data: subjectData,
-                    backgroundColor: subjectLabels.map((_, i) => barPalette[i % barPalette.length]),
-                    borderRadius: 8,
-                    maxBarThickness: 36
+                    backgroundColor: "#fb7185"
                 }]
             },
             options: {
                 plugins: {
-                    legend: { display: false }
+                    legend: { display: true }
                 },
                 scales: {
-                    y: {
-                        beginAtZero: true,
-                        max: 100,
-                        grid: { color: "rgba(148,163,184,.25)" },
-                        ticks: { color: "#64748b" }
-                    },
-                    x: {
-                        grid: { display: false },
-                        ticks: { color: "#64748b", maxRotation: 45, minRotation: 0 }
-                    }
+                    y: { beginAtZero: true, max: 100 }
                 }
             }
         });
     }
 
-    // PASS RATE BY CLASS (doughnut of class pass rates) or Pass vs Fail fallback
+    // PASS FAIL
     if (passCanvas) {
-        const byClass = {};
-        list.forEach(s => {
-            const cls = String(s.studentclass || s.class || "").trim() || "—";
-            if (!byClass[cls]) byClass[cls] = [];
-            byClass[cls].push(s);
+        passChartInstance = new Chart(passCanvas, {
+            type: "bar",
+            data: {
+                labels: ["Pass", "Fail"],
+                datasets: [{
+                    label: "Students",
+                    data: [pass, fail],
+                    backgroundColor: ["#4ade80", "#f87171"]
+                }]
+            },
+            options: {
+                plugins: {
+                    legend: { display: true }
+                },
+                scales: {
+                    y: { beginAtZero: true, ticks: { stepSize: 1 } }
+                }
+            }
         });
-        const classKeys = Object.keys(byClass).sort((a, b) =>
-            a.localeCompare(b, undefined, { numeric: true })
-        );
-        if (classKeys.length > 1) {
-            const passRates = classKeys.map(cls => {
-                const group = byClass[cls];
-                const n = group.length || 1;
-                const p = group.filter(s => studentAverage(s) >= 50).length;
-                return Number(((p / n) * 100).toFixed(1));
-            });
-            passChartInstance = new Chart(passCanvas, {
-                type: "doughnut",
-                data: {
-                    labels: classKeys,
-                    datasets: [{
-                        data: passRates,
-                        backgroundColor: classKeys.map((_, i) => barPalette[i % barPalette.length]),
-                        borderWidth: 0
-                    }]
-                },
-                options: {
-                    cutout: "70%",
-                    plugins: {
-                        legend: {
-                            position: "bottom",
-                            labels: { boxWidth: 10, font: { size: 10 } }
-                        }
-                    }
-                }
-            });
-        } else {
-            passChartInstance = new Chart(passCanvas, {
-                type: "doughnut",
-                data: {
-                    labels: ["Pass", "Fail"],
-                    datasets: [{
-                        data: (pass + fail) > 0 ? [pass, fail] : [1, 0],
-                        backgroundColor: ["#22c55e", "#f43f5e"],
-                        borderWidth: 0
-                    }]
-                },
-                options: {
-                    cutout: "70%",
-                    plugins: {
-                        legend: {
-                            position: "bottom",
-                            labels: { boxWidth: 10, font: { size: 11 } }
-                        }
-                    }
-                }
-            });
-        }
     }
 }
 
@@ -6121,89 +6010,13 @@ if (term === "term3") {
 //showTeacherSubjects();
 //populateStudentList();
 
-const isAdminViewer =
-    String(currentUser?.role || "").toLowerCase() === "admin";
-
 html = `
-<h3 style="color:${isAdminViewer ? "#38bdf8" : "#22c55e"};">
-    ${isAdminViewer ? "Viewing" : "Editing"}: ${s.name}
-</h3>
+<h3 style="color:#22c55e;">Editing: ${s.name}</h3>
 ` + html;
-
-if (isAdminViewer) {
-    html += `
-    <div class="marks-readonly-banner" role="status">
-        <i class="fas fa-eye"></i>
-        <span>Admin view — results are <strong>read only</strong>. Teachers enter and edit scores.</span>
-    </div>`;
-}
 
 document.getElementById("subjectForm").innerHTML = html;
 
 document.getElementById("marksModal").style.display = "flex";
-
-applyMarksModalAccessMode();
-}
-
-/**
- * Admins may open the marks popup to review results only.
- * Teachers keep full edit access.
- */
-function applyMarksModalAccessMode() {
-    const isAdmin = String(currentUser?.role || "").toLowerCase() === "admin";
-    const form = document.getElementById("subjectForm");
-    const saveBtn = document.getElementById("saveMarksBtn");
-    const modal = document.getElementById("marksModal");
-    const headerP = modal?.querySelector(".marks-modal-header p");
-    const headerH2 = modal?.querySelector(".marks-modal-header h2");
-    const badge = modal?.querySelector(".marks-modal-header .modal-badge");
-    const cancelBtn = modal?.querySelector(".marks-cancel-btn");
-
-    if (saveBtn) {
-        saveBtn.style.display = isAdmin ? "none" : "";
-        saveBtn.disabled = !!isAdmin;
-    }
-    if (cancelBtn) {
-        cancelBtn.innerHTML = isAdmin
-            ? `<i class="fas fa-times"></i> Close`
-            : `<i class="fas fa-times"></i> Cancel`;
-    }
-    if (headerP) {
-        headerP.textContent = isAdmin
-            ? "Review assessment scores and performance (read only)."
-            : "Enter assessment scores and student performance details.";
-    }
-    if (headerH2) {
-        headerH2.innerHTML = isAdmin
-            ? `<i class="fas fa-clipboard-list"></i> Student Results`
-            : `<i class="fas fa-clipboard-check"></i> Student Marks`;
-    }
-    if (badge) {
-        badge.textContent = isAdmin ? "READ ONLY" : "STUDENT ASSESSMENT";
-    }
-    if (modal) {
-        modal.classList.toggle("marks-modal-readonly", !!isAdmin);
-    }
-    if (!form) return;
-
-    if (isAdmin) {
-        form.querySelectorAll("input, select, textarea").forEach((el) => {
-            // Term switch stays enabled so admin can review each term
-            if (el.id === "termSelect") {
-                el.disabled = false;
-                return;
-            }
-            el.disabled = true;
-            el.setAttribute("readonly", "readonly");
-            el.classList.add("marks-field-readonly");
-        });
-    } else {
-        form.querySelectorAll("input, select, textarea").forEach((el) => {
-            el.disabled = false;
-            el.removeAttribute("readonly");
-            el.classList.remove("marks-field-readonly");
-        });
-    }
 }
 
 async function getPromotionClassOptions(selected = "") {
@@ -6339,36 +6152,13 @@ async function changeTerm() {
 
     const term = document.getElementById("termSelect").value;
 
-    if (!currentStudent) return;
     currentStudent.currentTerm = term;
 
-    // Teachers may persist term preference; admins only re-render read-only view
-    const isAdmin = String(currentUser?.role || "").toLowerCase() === "admin";
-    if (!isAdmin) {
-        try { await saveStudents(); } catch (_) {}
-    }
+    await saveStudents();
 
-    // Resolve student from the correct pool (main or extra class)
-    const pool =
-        (Array.isArray(window.teacherStudentsAllClasses) && window.teacherStudentsAllClasses.length)
-            ? window.teacherStudentsAllClasses
-            : students;
-    let idx = (students || []).findIndex(s => s && s.id === currentStudent.id);
-    let arr = students;
-    if (idx === -1) {
-        idx = (pool || []).findIndex(s => s && s.id === currentStudent.id);
-        arr = pool;
-    }
-    if (idx === -1 && Array.isArray(filteredStudents)) {
-        idx = filteredStudents.findIndex(s => s && s.id === currentStudent.id);
-        arr = filteredStudents;
-    }
-    if (idx === -1) {
-        // Fall back: rebuild form from the current object via a one-item array
-        selectStudent(0, [currentStudent]);
-        return;
-    }
-    selectStudent(idx, arr);
+    selectStudent(
+        students.findIndex(s => s.id === currentStudent.id)
+    );
 }
 
 let termSettings = {};
@@ -7289,11 +7079,6 @@ async function initializeSystem(){
 }
 
 async function saveMarks() {
-
-    if (String(currentUser?.role || "").toLowerCase() === "admin") {
-        alert("Administrators can only view results. Teachers enter and edit scores.");
-        return;
-    }
 
     if (currentStudent === null) {
         alert("Please select a student.");

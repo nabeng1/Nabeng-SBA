@@ -20,6 +20,7 @@ mountSystemShell();
 import "./runtime.js";
 import "./modules/subscription.js";
 import "./modules/shell.js";
+import "./modules/seasonal.js"; // December festive mode + greeting popup
 import { wireSbaApi } from "./modules/wire.js";
 import { refreshSidebarUser } from "./components/sidebar.js";
 

@@ -2,6 +2,7 @@
  * Student portal Vite entry — CSS is hashed/minified; app logic loaded as classic script chunk.
  */
 import "./student-style.css";
+import "./modules/seasonal.js"; // December festive mode + greeting popup
 
 // Ensure classic student app runs after DOM is ready.
 // student-app.js is intentionally a classic global script imported for side effects
